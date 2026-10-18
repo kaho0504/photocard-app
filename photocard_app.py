@@ -185,9 +185,9 @@ def add_dialog():
             st.session_state.draft["member"] = "(集合)"
             st.session_state.add_step = "code"
             st.rerun()
-        if st.button("ペア（全組み合わせ）", use_container_width=True):
+        if st.button("ペア", use_container_width=True):
             st.session_state.draft["type"] = "pair"
-            st.session_state.add_step = "code"
+            st.session_state.add_step = "pair"
             st.rerun()
         if st.button("戻る", key="back_type"):
             st.session_state.add_step = "group"
@@ -205,19 +205,23 @@ def add_dialog():
             st.session_state.add_step = "type"
             st.rerun()
 
+    elif step == "pair":
+        g = group_of(draft["group"])
+        st.write(f"{g['name']} ・ ペアを選択")
+        for combo in pair_combos(draft["group"]):
+            if st.button(combo, key=f"ap_{combo}", use_container_width=True):
+                st.session_state.draft["member"] = combo
+                st.session_state.add_step = "code"
+                st.rerun()
+        if st.button("戻る", key="back_pair"):
+            st.session_state.add_step = "type"
+            st.rerun()
+
     elif step == "code":
         g = group_of(draft["group"])
         ptype = draft["type"]
 
-        if ptype == "pair":
-            combos = pair_combos(draft["group"])
-            st.write(f"{g['name']} ・ ペア（{len(combos)}組）")
-            st.caption("品番は空欄でもOK（あとで編集ボタンから1件ずつ入力できます）")
-            with st.expander("追加されるペア一覧を見る", expanded=False):
-                for combo in combos:
-                    st.write(combo)
-        else:
-            st.write(f"{g['name']} ・ {draft['member']}")
+        st.write(f"{g['name']} ・ {draft['member']}")
 
         col_prefix, col_input = st.columns([1, 3])
         with col_prefix:
@@ -228,40 +232,24 @@ def add_dialog():
 
         if st.button("登録する", use_container_width=True):
             code = f"{PREFIX[draft['group']]}-{suffix.strip()}" if suffix.strip() else ""
-            if ptype == "pair":
-                for combo in pair_combos(draft["group"]):
-                    st.session_state.cards.insert(
-                        0,
-                        {
-                            "id": st.session_state.next_id,
-                            "group": draft["group"],
-                            "member": combo,
-                            "code": code,
-                            "qty": int(qty),
-                            "date": today_str(),
-                            "favorite": False,
-                        },
-                    )
-                    st.session_state.next_id += 1
-            else:
-                st.session_state.cards.insert(
-                    0,
-                    {
-                        "id": st.session_state.next_id,
-                        "group": draft["group"],
-                        "member": draft["member"],
-                        "code": code,
-                        "qty": int(qty),
-                        "date": today_str(),
-                        "favorite": False,
-                    },
-                )
-                st.session_state.next_id += 1
+            st.session_state.cards.insert(
+                0,
+                {
+                    "id": st.session_state.next_id,
+                    "group": draft["group"],
+                    "member": draft["member"],
+                    "code": code,
+                    "qty": int(qty),
+                    "date": today_str(),
+                    "favorite": False,
+                },
+            )
+            st.session_state.next_id += 1
             persist()
             st.session_state.show_add = False
             st.rerun()
 
-        back_step = "member" if ptype == "single" else "type"
+        back_step = {"single": "member", "set": "type", "pair": "pair"}[ptype]
         if st.button("戻る", key="back_code"):
             st.session_state.add_step = back_step
             st.rerun()
