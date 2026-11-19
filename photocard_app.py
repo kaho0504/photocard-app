@@ -128,6 +128,12 @@ st.markdown(
     [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; align-items: center !important; }
     [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
     @media (max-width: 600px) { h1 { font-size: 26px !important; } }
+    /* 右下の丸い追加ボタン（＋） */
+    .block-container, [data-testid="stMainBlockContainer"] { padding-bottom: 110px !important; }
+    .st-key-fab_add { position: fixed !important; bottom: 24px; right: max(20px, calc((100vw - 736px) / 2 + 20px)); width: auto !important; z-index: 999; }
+    .st-key-fab_add button { width: 60px !important; height: 60px !important; min-height: 60px !important; padding: 0 !important; border-radius: 50% !important; border: none !important; background: #F4A6C0 !important; box-shadow: 0 4px 12px rgba(180,100,140,0.35); }
+    .st-key-fab_add button:hover { background: #EE8FB1 !important; }
+    .st-key-fab_add button p { color: #FFFFFF !important; font-size: 34px !important; line-height: 1 !important; margin: 0 !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -410,23 +416,20 @@ def render_card(c, show_edit_delete=True):
 # ページ：一覧
 # =====================================================================
 if st.session_state.page == "list":
-    col_sort, col_add = st.columns([3, 1])
-    with col_sort:
-        label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
-        chosen_label = st.selectbox(
-            "並べかえ", list(label_to_key.keys()),
-            index=list(label_to_key.values()).index(st.session_state.sort_key),
-        )
-        st.session_state.sort_key = label_to_key[chosen_label]
-    with col_add:
-        st.write("")
-        st.write("")
-        if st.button("＋ 追加", use_container_width=True):
-            close_all_dialogs()
-            st.session_state.show_add = True
-            st.session_state.add_step = "group"
-            st.session_state.draft = {"group": None, "type": None, "member": None}
-            st.rerun()
+    label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
+    chosen_label = st.selectbox(
+        "並べかえ", list(label_to_key.keys()),
+        index=list(label_to_key.values()).index(st.session_state.sort_key),
+    )
+    st.session_state.sort_key = label_to_key[chosen_label]
+
+    # 画面右下に固定される丸い追加ボタン（見た目はCSSの .st-key-fab_add で指定）
+    if st.button("+", key="fab_add"):
+        close_all_dialogs()
+        st.session_state.show_add = True
+        st.session_state.add_step = "group"
+        st.session_state.draft = {"group": None, "type": None, "member": None}
+        st.rerun()
 
     col_fg, col_fm, col_fc = st.columns([2, 2, 1])
     with col_fg:
