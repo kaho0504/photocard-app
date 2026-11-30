@@ -154,10 +154,14 @@ st.markdown(
     div.stButton > button { border-radius: 14px; border: 1px solid #EAD9E2; background: #FBF6F8; color: #5A4A5C; }
     [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; align-items: center !important; }
     [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
+    /* スマホで ♡ ✎ × が欠けないよう、列のすき間とボタンの左右の余白を詰める */
+    [data-testid="stHorizontalBlock"] { gap: 0.4rem !important; }
+    [data-testid="stHorizontalBlock"] div.stButton { width: 100% !important; }
+    [data-testid="stHorizontalBlock"] div.stButton > button { width: 100% !important; padding-left: 0 !important; padding-right: 0 !important; }
     @media (max-width: 600px) { h1 { font-size: 26px !important; } }
     /* 右下の丸い追加ボタン（＋） */
-    .block-container, [data-testid="stMainBlockContainer"] { padding-bottom: 110px !important; }
-    .st-key-fab_add { position: fixed !important; bottom: 24px; right: max(20px, calc((100vw - 736px) / 2 + 20px)); width: auto !important; z-index: 999; }
+    .block-container, [data-testid="stMainBlockContainer"] { padding-bottom: 170px !important; }
+    .st-key-fab_add { position: fixed !important; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); right: max(20px, calc((100vw - 736px) / 2 + 20px)); width: auto !important; z-index: 999; }
     .st-key-fab_add button { width: 60px !important; height: 60px !important; min-height: 60px !important; padding: 0 !important; border-radius: 50% !important; border: none !important; background: #F4A6C0 !important; box-shadow: 0 4px 12px rgba(180,100,140,0.35); }
     .st-key-fab_add button:hover { background: #EE8FB1 !important; }
     .st-key-fab_add button p { color: #FFFFFF !important; font-size: 34px !important; line-height: 1 !important; margin: 0 !important; }
