@@ -10,6 +10,7 @@ import json
 import os
 from datetime import date
 from itertools import combinations
+from html import escape
 
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "photocard_data.json")
 
@@ -29,8 +30,22 @@ MEMBERS = {
 PREFIX = {"g1": "ST", "g2": "BZI", "g3": "KEY"}
 
 
+FREE_ID = "free"  # 自由入力のグループ（グループ混合など）
+
+
 def group_of(gid):
+    if gid == FREE_ID:
+        return {"id": FREE_ID, "name": "その他（自由入力）", "color": "#EEEEEE"}
     return next(g for g in GROUPS if g["id"] == gid)
+
+
+def gname(item):
+    """表示用のグループ名（自由入力されたグループ名があれば、それを優先）"""
+    return item.get("group_label") or group_of(item["group"])["name"]
+
+
+def new_draft():
+    return {"group": None, "group_label": None, "type": None, "member": None}
 
 
 def today_str():
@@ -39,7 +54,7 @@ def today_str():
 
 
 def pair_combos(gid):
-    return [f"{a}×{b}" for a, b in combinations(MEMBERS[gid], 2)]
+    return [f"{a}×{b}" for a, b in combinations(MEMBERS.get(gid, []), 2)]
 
 
 # ---------- 保存／読み込み ----------
@@ -52,6 +67,7 @@ def load_cards():
                 for c in cards:
                     c.setdefault("qty", 1)
                     c.setdefault("favorite", False)
+                    c.setdefault("memo", "")
                 return cards, data.get("next_id", 1)
         except (json.JSONDecodeError, OSError):
             pass
@@ -75,7 +91,7 @@ if "cards" not in st.session_state:
         st.session_state.next_id = loaded_next_id
     else:
         st.session_state.cards = [
-            {"id": 1, "group": "g1", "member": "松村北斗", "code": "ST-0231", "qty": 2, "date": "03/14", "favorite": False},
+            {"id": 1, "group": "g1", "member": "松村北斗", "code": "ST-0231", "qty": 2, "date": "03/14", "favorite": False, "memo": ""},
             {"id": 2, "group": "g2", "member": "橋本涼", "code": "BZI-0089", "qty": 1, "date": "05/02", "favorite": True},
             {"id": 3, "group": "g1", "member": "京本大我", "code": "ST-0177", "qty": 1, "date": "06/21", "favorite": False},
             {"id": 4, "group": "g3", "member": "岩﨑大昇", "code": "KEY-0012", "qty": 3, "date": "07/09", "favorite": False},
@@ -91,7 +107,8 @@ for key, default in {
     "filter_step": None,
     "show_add": False,
     "add_step": "group",
-    "draft": {"group": None, "type": None, "member": None},
+    "draft": new_draft(),
+    "add_nonce": 0,
     "confirm_delete": None,
     "confirm_unfav": None,
     "edit_card": None,
@@ -123,6 +140,7 @@ st.markdown(
     .photo-date { font-size: 13px; color: #8C7A93; }
     .photo-code { font-size: 16px; font-weight: 700; color: #5A4A5C; }
     .photo-sub { font-size: 12px; color: #B3A6B8; margin-top: 3px; }
+    .photo-memo { font-size: 13px; color: #7A6670; margin-top: 6px; line-height: 1.5; }
     .photo-qty { font-size: 12px; color: #B37FA0; font-weight: 700; margin-left: 6px; }
     div.stButton > button { border-radius: 14px; border: 1px solid #EAD9E2; background: #FBF6F8; color: #5A4A5C; }
     [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; align-items: center !important; }
@@ -170,18 +188,39 @@ st.write("")
 def add_dialog():
     step = st.session_state.add_step
     draft = st.session_state.draft
+    n = st.session_state.add_nonce  # 開くたびに変わる番号（入力欄を毎回まっさらにする）
 
     if step == "group":
         st.write("グループを選択")
+        with st.expander("✏️ 自由に入力する（グループ混合など）"):
+            free_group = st.text_input("グループ名", placeholder="例：グループ混合", key=f"free_group_{n}")
+            if st.button("この名前で進む", key=f"free_group_ok_{n}", use_container_width=True):
+                if free_group.strip():
+                    st.session_state.draft["group"] = FREE_ID
+                    st.session_state.draft["group_label"] = free_group.strip()
+                    st.session_state.add_step = "type"
+                    st.rerun()
+                else:
+                    st.warning("グループ名を入力してください")
         for g in GROUPS:
             if st.button(g["name"], key=f"ag_{g['id']}", use_container_width=True):
                 st.session_state.draft["group"] = g["id"]
+                st.session_state.draft["group_label"] = None
                 st.session_state.add_step = "type"
                 st.rerun()
 
     elif step == "type":
-        g = group_of(draft["group"])
-        st.write(f"{g['name']} ・ 追加タイプを選択")
+        st.write(f"{gname(draft)} ・ 追加タイプを選択")
+        with st.expander("✏️ タイプを自由に入力する"):
+            free_type = st.text_input("タイプ", placeholder="例：グループ混合、ソロ", key=f"free_type_{n}")
+            if st.button("この内容で進む", key=f"free_type_ok_{n}", use_container_width=True):
+                if free_type.strip():
+                    st.session_state.draft["type"] = "free"
+                    st.session_state.draft["member"] = free_type.strip()
+                    st.session_state.add_step = "code"
+                    st.rerun()
+                else:
+                    st.warning("タイプを入力してください")
         if st.button("メンバー単体", use_container_width=True):
             st.session_state.draft["type"] = "single"
             st.session_state.add_step = "member"
@@ -200,9 +239,17 @@ def add_dialog():
             st.rerun()
 
     elif step == "member":
-        g = group_of(draft["group"])
-        st.write(f"{g['name']} のメンバーを選択")
-        for m in MEMBERS[draft["group"]]:
+        st.write(f"{gname(draft)} のメンバーを選択")
+        with st.expander("✏️ メンバー名を自由に入力する"):
+            free_member = st.text_input("メンバー名", placeholder="例：他グループのメンバー名", key=f"free_member_{n}")
+            if st.button("この名前で進む", key=f"free_member_ok_{n}", use_container_width=True):
+                if free_member.strip():
+                    st.session_state.draft["member"] = free_member.strip()
+                    st.session_state.add_step = "code"
+                    st.rerun()
+                else:
+                    st.warning("メンバー名を入力してください")
+        for m in MEMBERS.get(draft["group"], []):
             if st.button(m, key=f"am_{m}", use_container_width=True):
                 st.session_state.draft["member"] = m
                 st.session_state.add_step = "code"
@@ -212,8 +259,16 @@ def add_dialog():
             st.rerun()
 
     elif step == "pair":
-        g = group_of(draft["group"])
-        st.write(f"{g['name']} ・ ペアを選択")
+        st.write(f"{gname(draft)} ・ ペアを選択")
+        with st.expander("✏️ ペア・組み合わせを自由に入力する"):
+            free_pair = st.text_input("ペア", placeholder="例：ジェシー×橋本涼", key=f"free_pair_{n}")
+            if st.button("この内容で進む", key=f"free_pair_ok_{n}", use_container_width=True):
+                if free_pair.strip():
+                    st.session_state.draft["member"] = free_pair.strip()
+                    st.session_state.add_step = "code"
+                    st.rerun()
+                else:
+                    st.warning("ペアを入力してください")
         for combo in pair_combos(draft["group"]):
             if st.button(combo, key=f"ap_{combo}", use_container_width=True):
                 st.session_state.draft["member"] = combo
@@ -224,30 +279,37 @@ def add_dialog():
             st.rerun()
 
     elif step == "code":
-        g = group_of(draft["group"])
         ptype = draft["type"]
+        prefix = PREFIX.get(draft["group"], "")
 
-        st.write(f"{g['name']} ・ {draft['member']}")
+        st.write(f"{gname(draft)} ・ {draft['member']}")
 
-        col_prefix, col_input = st.columns([1, 3])
-        with col_prefix:
-            st.markdown(f"**{PREFIX[draft['group']]}-**")
-        with col_input:
-            suffix = st.text_input("品番（残りの番号）", placeholder="0231", label_visibility="collapsed", key="code_suffix_input")
-        qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key="qty_input")
+        if prefix:
+            col_prefix, col_input = st.columns([1, 3])
+            with col_prefix:
+                st.markdown(f"**{prefix}-**")
+            with col_input:
+                suffix = st.text_input("品番（残りの番号）", placeholder="0231", label_visibility="collapsed", key=f"code_suffix_input_{n}")
+            code_value = f"{prefix}-{suffix.strip()}" if suffix.strip() else ""
+        else:
+            full_code = st.text_input("品番（任意）", placeholder="例：ST-0231", key=f"code_full_input_{n}")
+            code_value = full_code.strip()
+        qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key=f"qty_input_{n}")
+        memo = st.text_area("思い出メモ（任意）", placeholder="例：初めて自分で買った一枚。ライブ会場で…", key=f"memo_input_{n}", height=100)
 
         if st.button("登録する", use_container_width=True):
-            code = f"{PREFIX[draft['group']]}-{suffix.strip()}" if suffix.strip() else ""
             st.session_state.cards.insert(
                 0,
                 {
                     "id": st.session_state.next_id,
                     "group": draft["group"],
+                    "group_label": draft.get("group_label"),
                     "member": draft["member"],
-                    "code": code,
+                    "code": code_value,
                     "qty": int(qty),
                     "date": today_str(),
                     "favorite": False,
+                    "memo": memo.strip(),
                 },
             )
             st.session_state.next_id += 1
@@ -255,7 +317,7 @@ def add_dialog():
             st.session_state.show_add = False
             st.rerun()
 
-        back_step = {"single": "member", "set": "type", "pair": "pair"}[ptype]
+        back_step = {"single": "member", "set": "type", "pair": "pair", "free": "type"}[ptype]
         if st.button("戻る", key="back_code"):
             st.session_state.add_step = back_step
             st.rerun()
@@ -294,7 +356,7 @@ def confirm_delete_dialog():
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{g['name']} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
+    st.write(f"{gname(card)} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="del_cancel"):
@@ -316,7 +378,7 @@ def confirm_unfav_dialog():
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{g['name']} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
+    st.write(f"{gname(card)} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="unfav_cancel"):
@@ -338,12 +400,14 @@ def edit_dialog():
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{g['name']} ・ {card['member']}")
+    st.write(f"{gname(card)} ・ {card['member']}")
     new_code = st.text_input("品番", value=card["code"])
     new_qty = st.number_input("所持枚数", min_value=1, value=int(card["qty"]), step=1)
+    new_memo = st.text_area("思い出メモ（任意）", value=card.get("memo", ""), height=120)
     if st.button("保存する", use_container_width=True):
         card["code"] = new_code.strip()
         card["qty"] = int(new_qty)
+        card["memo"] = new_memo.strip()
         persist()
         st.session_state.edit_card = None
         st.rerun()
@@ -377,14 +441,18 @@ def render_card(c, show_edit_delete=True):
     else:
         col_main, col_heart = st.columns([6, 1])
     with col_main:
-        code_display = c["code"] if c["code"] else "（品番未入力）"
+        code_display = escape(c["code"]) if c["code"] else "（品番未入力）"
+        memo_html = ""
+        if c.get("memo"):
+            memo_html = f'<div class="photo-memo">📝 {escape(c["memo"]).replace(chr(10), "<br>")}</div>'
         st.markdown(
             f"""
             <div class="photo-card">
                 <span class="photo-date">{c['date']}</span>&nbsp;&nbsp;
                 <span class="photo-code">{code_display}</span>
                 <span class="photo-qty">× {c['qty']}枚</span>
-                <div class="photo-sub">🎨 {g['name']} ・ {c['member']}</div>
+                <div class="photo-sub">🎨 {escape(gname(c))} ・ {escape(c['member'])}</div>
+                {memo_html}
             </div>
             """,
             unsafe_allow_html=True,
@@ -428,7 +496,8 @@ if st.session_state.page == "list":
         close_all_dialogs()
         st.session_state.show_add = True
         st.session_state.add_step = "group"
-        st.session_state.draft = {"group": None, "type": None, "member": None}
+        st.session_state.draft = new_draft()
+        st.session_state.add_nonce += 1
         st.rerun()
 
     col_fg, col_fm, col_fc = st.columns([2, 2, 1])
