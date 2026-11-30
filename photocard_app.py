@@ -109,6 +109,7 @@ for key, default in {
     "add_step": "group",
     "draft": new_draft(),
     "add_nonce": 0,
+    "free_nonce": 0,
     "confirm_delete": None,
     "confirm_unfav": None,
     "edit_card": None,
@@ -127,6 +128,14 @@ def close_all_dialogs():
     st.session_state.confirm_delete = None
     st.session_state.confirm_unfav = None
     st.session_state.edit_card = None
+
+
+def dialog(title):
+    """ダイアログ。×や外側クリックで閉じたとき、開いている状態の記録も消す"""
+    try:
+        return st.dialog(title, on_dismiss=close_all_dialogs)
+    except TypeError:  # on_dismissに未対応の古いStreamlit
+        return st.dialog(title)
 
 
 # ---------- 見た目 ----------
@@ -184,7 +193,7 @@ st.write("")
 # ダイアログ群
 # =====================================================================
 
-@st.dialog("写真を登録")
+@dialog("写真を登録")
 def add_dialog():
     step = st.session_state.add_step
     draft = st.session_state.draft
@@ -192,16 +201,10 @@ def add_dialog():
 
     if step == "group":
         st.write("グループを選択")
-        with st.expander("✏️ 自由に入力する（グループ混合など）"):
-            free_group = st.text_input("グループ名", placeholder="例：グループ混合", key=f"free_group_{n}")
-            if st.button("この名前で進む", key=f"free_group_ok_{n}", use_container_width=True):
-                if free_group.strip():
-                    st.session_state.draft["group"] = FREE_ID
-                    st.session_state.draft["group_label"] = free_group.strip()
-                    st.session_state.add_step = "type"
-                    st.rerun()
-                else:
-                    st.warning("グループ名を入力してください")
+        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
+            st.session_state.free_nonce += 1
+            st.session_state.add_step = "free"
+            st.rerun()
         for g in GROUPS:
             if st.button(g["name"], key=f"ag_{g['id']}", use_container_width=True):
                 st.session_state.draft["group"] = g["id"]
@@ -211,16 +214,10 @@ def add_dialog():
 
     elif step == "type":
         st.write(f"{gname(draft)} ・ 追加タイプを選択")
-        with st.expander("✏️ タイプを自由に入力する"):
-            free_type = st.text_input("タイプ", placeholder="例：グループ混合、ソロ", key=f"free_type_{n}")
-            if st.button("この内容で進む", key=f"free_type_ok_{n}", use_container_width=True):
-                if free_type.strip():
-                    st.session_state.draft["type"] = "free"
-                    st.session_state.draft["member"] = free_type.strip()
-                    st.session_state.add_step = "code"
-                    st.rerun()
-                else:
-                    st.warning("タイプを入力してください")
+        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
+            st.session_state.free_nonce += 1
+            st.session_state.add_step = "free"
+            st.rerun()
         if st.button("メンバー単体", use_container_width=True):
             st.session_state.draft["type"] = "single"
             st.session_state.add_step = "member"
@@ -240,15 +237,10 @@ def add_dialog():
 
     elif step == "member":
         st.write(f"{gname(draft)} のメンバーを選択")
-        with st.expander("✏️ メンバー名を自由に入力する"):
-            free_member = st.text_input("メンバー名", placeholder="例：他グループのメンバー名", key=f"free_member_{n}")
-            if st.button("この名前で進む", key=f"free_member_ok_{n}", use_container_width=True):
-                if free_member.strip():
-                    st.session_state.draft["member"] = free_member.strip()
-                    st.session_state.add_step = "code"
-                    st.rerun()
-                else:
-                    st.warning("メンバー名を入力してください")
+        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
+            st.session_state.free_nonce += 1
+            st.session_state.add_step = "free"
+            st.rerun()
         for m in MEMBERS.get(draft["group"], []):
             if st.button(m, key=f"am_{m}", use_container_width=True):
                 st.session_state.draft["member"] = m
@@ -260,15 +252,10 @@ def add_dialog():
 
     elif step == "pair":
         st.write(f"{gname(draft)} ・ ペアを選択")
-        with st.expander("✏️ ペア・組み合わせを自由に入力する"):
-            free_pair = st.text_input("ペア", placeholder="例：ジェシー×橋本涼", key=f"free_pair_{n}")
-            if st.button("この内容で進む", key=f"free_pair_ok_{n}", use_container_width=True):
-                if free_pair.strip():
-                    st.session_state.draft["member"] = free_pair.strip()
-                    st.session_state.add_step = "code"
-                    st.rerun()
-                else:
-                    st.warning("ペアを入力してください")
+        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
+            st.session_state.free_nonce += 1
+            st.session_state.add_step = "free"
+            st.rerun()
         for combo in pair_combos(draft["group"]):
             if st.button(combo, key=f"ap_{combo}", use_container_width=True):
                 st.session_state.draft["member"] = combo
@@ -276,6 +263,43 @@ def add_dialog():
                 st.rerun()
         if st.button("戻る", key="back_pair"):
             st.session_state.add_step = "type"
+            st.rerun()
+
+    elif step == "free":
+        fn = st.session_state.free_nonce  # この画面を開くたびに入力欄をまっさらにする
+        g_default = gname(draft) if draft.get("group") else ""
+        m_default = draft["member"] if draft.get("member") not in (None, "(集合)") else ""
+        st.markdown("**自由記入**")
+        group_name = st.text_input("グループ名（例：「スノスト」「同期組」など任意のグループ名）", value=g_default, key=f"ff_group_{fn}")
+        member_name = st.text_input("メンバー", value=m_default, key=f"ff_member_{fn}")
+        free_code = st.text_input("品番", placeholder="例：ST-0231", key=f"ff_code_{fn}")
+        free_qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key=f"ff_qty_{fn}")
+        free_memo = st.text_area("思い出メモ（任意）", placeholder="例：初めて自分で買った一枚。ライブ会場で…", key=f"ff_memo_{fn}", height=100)
+
+        if st.button("登録する", key="ff_ok", use_container_width=True):
+            if not group_name.strip() or not member_name.strip():
+                st.warning("グループ名とメンバーを入力してください")
+            else:
+                st.session_state.cards.insert(
+                    0,
+                    {
+                        "id": st.session_state.next_id,
+                        "group": FREE_ID,
+                        "group_label": group_name.strip(),
+                        "member": member_name.strip(),
+                        "code": free_code.strip(),
+                        "qty": int(free_qty),
+                        "date": today_str(),
+                        "favorite": False,
+                        "memo": free_memo.strip(),
+                    },
+                )
+                st.session_state.next_id += 1
+                persist()
+                close_all_dialogs()
+                st.rerun()
+        if st.button("戻る", key="ff_back"):
+            st.session_state.add_step = "group"
             st.rerun()
 
     elif step == "code":
@@ -314,7 +338,7 @@ def add_dialog():
             )
             st.session_state.next_id += 1
             persist()
-            st.session_state.show_add = False
+            close_all_dialogs()
             st.rerun()
 
         back_step = {"single": "member", "set": "type", "pair": "pair", "free": "type"}[ptype]
@@ -323,7 +347,7 @@ def add_dialog():
             st.rerun()
 
 
-@st.dialog("グループで絞り込む")
+@dialog("グループで絞り込む")
 def filter_group_dialog():
     for g in GROUPS:
         if st.button(g["name"], key=f"fg_{g['id']}", use_container_width=True):
@@ -333,7 +357,7 @@ def filter_group_dialog():
             st.rerun()
 
 
-@st.dialog("メンバーで絞り込む")
+@dialog("メンバーで絞り込む")
 def filter_member_dialog():
     target_groups = [st.session_state.filter_group] if st.session_state.filter_group else [g["id"] for g in GROUPS]
     for gid in target_groups:
@@ -348,11 +372,11 @@ def filter_member_dialog():
                 st.rerun()
 
 
-@st.dialog("この写真を削除しますか？")
+@dialog("この写真を削除しますか？")
 def confirm_delete_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.confirm_delete), None)
     if card is None:
-        st.session_state.confirm_delete = None
+        close_all_dialogs()
         st.rerun()
         return
     g = group_of(card["group"])
@@ -360,21 +384,21 @@ def confirm_delete_dialog():
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="del_cancel"):
-            st.session_state.confirm_delete = None
+            close_all_dialogs()
             st.rerun()
     with col2:
         if st.button("削除する", use_container_width=True, type="primary", key="del_ok"):
             st.session_state.cards = [c for c in st.session_state.cards if c["id"] != st.session_state.confirm_delete]
             persist()
-            st.session_state.confirm_delete = None
+            close_all_dialogs()
             st.rerun()
 
 
-@st.dialog("お気に入りから削除しますか？")
+@dialog("お気に入りから削除しますか？")
 def confirm_unfav_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.confirm_unfav), None)
     if card is None:
-        st.session_state.confirm_unfav = None
+        close_all_dialogs()
         st.rerun()
         return
     g = group_of(card["group"])
@@ -382,21 +406,21 @@ def confirm_unfav_dialog():
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="unfav_cancel"):
-            st.session_state.confirm_unfav = None
+            close_all_dialogs()
             st.rerun()
     with col2:
         if st.button("削除する", use_container_width=True, type="primary", key="unfav_ok"):
             card["favorite"] = False
             persist()
-            st.session_state.confirm_unfav = None
+            close_all_dialogs()
             st.rerun()
 
 
-@st.dialog("編集")
+@dialog("編集")
 def edit_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.edit_card), None)
     if card is None:
-        st.session_state.edit_card = None
+        close_all_dialogs()
         st.rerun()
         return
     g = group_of(card["group"])
@@ -409,10 +433,10 @@ def edit_dialog():
         card["qty"] = int(new_qty)
         card["memo"] = new_memo.strip()
         persist()
-        st.session_state.edit_card = None
+        close_all_dialogs()
         st.rerun()
     if st.button("キャンセル", key="edit_cancel"):
-        st.session_state.edit_card = None
+        close_all_dialogs()
         st.rerun()
 
 
@@ -461,6 +485,7 @@ def render_card(c, show_edit_delete=True):
         st.write("")
         heart = "♥" if c["favorite"] else "♡"
         if st.button(heart, key=f"heart_{c['id']}"):
+            close_all_dialogs()
             if c["favorite"]:
                 st.session_state.confirm_unfav = c["id"]
             else:
@@ -471,11 +496,13 @@ def render_card(c, show_edit_delete=True):
         with col_edit:
             st.write("")
             if st.button("✎", key=f"edit_{c['id']}"):
+                close_all_dialogs()
                 st.session_state.edit_card = c["id"]
                 st.rerun()
         with col_del:
             st.write("")
             if st.button("×", key=f"del_{c['id']}"):
+                close_all_dialogs()
                 st.session_state.confirm_delete = c["id"]
                 st.rerun()
 
