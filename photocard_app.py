@@ -10,7 +10,6 @@ import json
 import os
 from datetime import date
 from itertools import combinations
-from html import escape
 
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "photocard_data.json")
 
@@ -30,22 +29,8 @@ MEMBERS = {
 PREFIX = {"g1": "ST", "g2": "BZI", "g3": "KEY"}
 
 
-FREE_ID = "free"  # 自由入力のグループ（グループ混合など）
-
-
 def group_of(gid):
-    if gid == FREE_ID:
-        return {"id": FREE_ID, "name": "その他（自由入力）", "color": "#EEEEEE"}
     return next(g for g in GROUPS if g["id"] == gid)
-
-
-def gname(item):
-    """表示用のグループ名（自由入力されたグループ名があれば、それを優先）"""
-    return item.get("group_label") or group_of(item["group"])["name"]
-
-
-def new_draft():
-    return {"group": None, "group_label": None, "type": None, "member": None}
 
 
 def today_str():
@@ -54,7 +39,7 @@ def today_str():
 
 
 def pair_combos(gid):
-    return [f"{a}×{b}" for a, b in combinations(MEMBERS.get(gid, []), 2)]
+    return [f"{a}×{b}" for a, b in combinations(MEMBERS[gid], 2)]
 
 
 # ---------- 保存／読み込み ----------
@@ -67,7 +52,6 @@ def load_cards():
                 for c in cards:
                     c.setdefault("qty", 1)
                     c.setdefault("favorite", False)
-                    c.setdefault("memo", "")
                 return cards, data.get("next_id", 1)
         except (json.JSONDecodeError, OSError):
             pass
@@ -91,7 +75,7 @@ if "cards" not in st.session_state:
         st.session_state.next_id = loaded_next_id
     else:
         st.session_state.cards = [
-            {"id": 1, "group": "g1", "member": "松村北斗", "code": "ST-0231", "qty": 2, "date": "03/14", "favorite": False, "memo": ""},
+            {"id": 1, "group": "g1", "member": "松村北斗", "code": "ST-0231", "qty": 2, "date": "03/14", "favorite": False},
             {"id": 2, "group": "g2", "member": "橋本涼", "code": "BZI-0089", "qty": 1, "date": "05/02", "favorite": True},
             {"id": 3, "group": "g1", "member": "京本大我", "code": "ST-0177", "qty": 1, "date": "06/21", "favorite": False},
             {"id": 4, "group": "g3", "member": "岩﨑大昇", "code": "KEY-0012", "qty": 3, "date": "07/09", "favorite": False},
@@ -107,9 +91,7 @@ for key, default in {
     "filter_step": None,
     "show_add": False,
     "add_step": "group",
-    "draft": new_draft(),
-    "add_nonce": 0,
-    "free_nonce": 0,
+    "draft": {"group": None, "type": None, "member": None},
     "confirm_delete": None,
     "confirm_unfav": None,
     "edit_card": None,
@@ -130,43 +112,106 @@ def close_all_dialogs():
     st.session_state.edit_card = None
 
 
-def dialog(title):
-    """ダイアログ。×や外側クリックで閉じたとき、開いている状態の記録も消す"""
-    try:
-        return st.dialog(title, on_dismiss=close_all_dialogs)
-    except TypeError:  # on_dismissに未対応の古いStreamlit
-        return st.dialog(title)
-
-
 # ---------- 見た目 ----------
 st.set_page_config(page_title="所持写真一覧", page_icon="🎀", layout="centered")
 
 st.markdown(
     """
     <style>
-    .stApp { background: linear-gradient(180deg,#FDF7F9 0%,#F7F4FB 100%); }
-    .photo-card { background: #FFFFFFCC; border-radius: 18px; padding: 14px 18px; margin-bottom: 10px; }
-    .photo-date { font-size: 13px; color: #8C7A93; }
-    .photo-code { font-size: 16px; font-weight: 700; color: #5A4A5C; }
-    .photo-sub { font-size: 12px; color: #B3A6B8; margin-top: 3px; }
-    .photo-memo { font-size: 13px; color: #7A6670; margin-top: 6px; line-height: 1.5; }
-    .photo-qty { font-size: 12px; color: #B37FA0; font-weight: 700; margin-left: 6px; }
-    div.stButton > button { border-radius: 14px; border: 1px solid #EAD9E2; background: #FBF6F8; color: #5A4A5C; }
+    @import url('https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap');
+
+    /* 読みやすい丸ゴシック（アイコンフォントには影響させない） */
+    .stApp, .stMarkdown, .stMarkdown p, h1, h2, h3, label, input, textarea,
+    button, [data-baseweb="select"], [data-testid="stCaptionContainer"] {
+        font-family: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'Yu Gothic UI', 'Meiryo', sans-serif !important;
+    }
+
+    /* パステルの水玉＋ストライプ模様の背景 */
+    .stApp {
+        background-color: #FDF7F9;
+        background-image:
+            radial-gradient(#F8DCE8 2.5px, transparent 2.5px),
+            radial-gradient(#DCEBF8 2.5px, transparent 2.5px),
+            linear-gradient(180deg, rgba(255,255,255,0.0) 0%, rgba(244,238,252,0.7) 100%);
+        background-size: 36px 36px, 36px 36px, 100% 100%;
+        background-position: 0 0, 18px 18px, 0 0;
+        background-attachment: fixed;
+        color: #4A3F4E;
+    }
+
+    /* タイトル：ふちどり＋きらきら */
+    h1 {
+        color: #5A4A5C !important;
+        font-weight: 700 !important;
+        padding-bottom: 10px;
+        border-bottom: 4px dotted #F2C6DA;
+        position: relative;
+    }
+    h1::after {
+        content: "✦ ✧ ✦";
+        position: absolute;
+        right: 0; bottom: -2px;
+        font-size: 14px;
+        letter-spacing: 4px;
+        color: #C9B8E8;
+    }
+    h2, h3 { color: #5A4A5C !important; font-weight: 700 !important; }
+
+    /* カード：左にグループ色の帯、うっすらドット柄 */
+    .photo-card {
+        background-color: #FFFFFF;
+        background-image: radial-gradient(rgba(246,217,227,0.55) 1.5px, transparent 1.5px);
+        background-size: 14px 14px;
+        border-radius: 18px;
+        border-left: 8px solid #F2C6DA;
+        padding: 14px 18px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 14px rgba(200,160,190,0.18);
+    }
+    .photo-date { font-size: 13px; color: #7A6A82; }
+    .photo-code { font-size: 17px; font-weight: 700; color: #4A3F4E; letter-spacing: 0.5px; }
+    .photo-sub { font-size: 13px; color: #7A6A82; margin-top: 4px; }
+    .photo-qty {
+        font-size: 12px; color: #8A5A7C; font-weight: 700; margin-left: 6px;
+        background: #FBE3EE; border-radius: 10px; padding: 2px 8px;
+    }
+
+    /* ボタン：パステル＋ほんのり影 */
+    div.stButton > button {
+        border-radius: 14px;
+        border: 1.5px solid #EFCFDF;
+        background: #FFFFFF;
+        color: #4A3F4E;
+        font-weight: 500;
+        box-shadow: 0 2px 6px rgba(200,160,190,0.15);
+        transition: all 0.15s ease;
+    }
+    div.stButton > button:hover {
+        background: #FDEFF5;
+        border-color: #E6A9C6;
+        color: #4A3F4E;
+    }
+    div.stButton > button[kind="primary"],
+    div.stButton > button[data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #F6B8D2, #B9D3F1);
+        border: none;
+        color: #FFFFFF;
+        font-weight: 700;
+        text-shadow: 0 1px 2px rgba(120,80,110,0.35);
+    }
+
+    /* 入力欄・ダイアログも丸く柔らかく */
+    [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-baseweb="base-input"] {
+        border-radius: 12px !important;
+    }
+    div[role="dialog"] {
+        border-radius: 24px !important;
+        background-image: radial-gradient(rgba(246,217,227,0.45) 1.5px, transparent 1.5px);
+        background-size: 16px 16px;
+    }
     [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; align-items: center !important; }
     [data-testid="stHorizontalBlock"] > div { min-width: 0 !important; }
-    /* スマホ（幅600px以下）だけ、♡ ✎ × が欠けないよう列のすき間とボタンの余白を詰める */
-    @media (max-width: 600px) {
-      [data-testid="stHorizontalBlock"] { gap: 0.4rem !important; }
-      [data-testid="stHorizontalBlock"] div.stButton { width: 100% !important; }
-      [data-testid="stHorizontalBlock"] div.stButton > button { width: 100% !important; padding-left: 0 !important; padding-right: 0 !important; }
-    }
     @media (max-width: 600px) { h1 { font-size: 26px !important; } }
-    /* 右下の丸い追加ボタン（＋） */
-    .block-container, [data-testid="stMainBlockContainer"] { padding-bottom: 170px !important; }
-    .st-key-fab_add { position: fixed !important; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); right: max(20px, calc((100vw - 736px) / 2 + 20px)); width: auto !important; z-index: 999; }
-    .st-key-fab_add button { width: 60px !important; height: 60px !important; min-height: 60px !important; padding: 0 !important; border-radius: 50% !important; border: none !important; background: #F4A6C0 !important; box-shadow: 0 4px 12px rgba(180,100,140,0.35); }
-    .st-key-fab_add button:hover { background: #EE8FB1 !important; }
-    .st-key-fab_add button p { color: #FFFFFF !important; font-size: 34px !important; line-height: 1 !important; margin: 0 !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -199,31 +244,22 @@ st.write("")
 # ダイアログ群
 # =====================================================================
 
-@dialog("写真を登録")
+@st.dialog("写真を登録")
 def add_dialog():
     step = st.session_state.add_step
     draft = st.session_state.draft
-    n = st.session_state.add_nonce  # 開くたびに変わる番号（入力欄を毎回まっさらにする）
 
     if step == "group":
         st.write("グループを選択")
-        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
-            st.session_state.free_nonce += 1
-            st.session_state.add_step = "free"
-            st.rerun()
         for g in GROUPS:
             if st.button(g["name"], key=f"ag_{g['id']}", use_container_width=True):
                 st.session_state.draft["group"] = g["id"]
-                st.session_state.draft["group_label"] = None
                 st.session_state.add_step = "type"
                 st.rerun()
 
     elif step == "type":
-        st.write(f"{gname(draft)} ・ 追加タイプを選択")
-        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
-            st.session_state.free_nonce += 1
-            st.session_state.add_step = "free"
-            st.rerun()
+        g = group_of(draft["group"])
+        st.write(f"{g['name']} ・ 追加タイプを選択")
         if st.button("メンバー単体", use_container_width=True):
             st.session_state.draft["type"] = "single"
             st.session_state.add_step = "member"
@@ -242,12 +278,9 @@ def add_dialog():
             st.rerun()
 
     elif step == "member":
-        st.write(f"{gname(draft)} のメンバーを選択")
-        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
-            st.session_state.free_nonce += 1
-            st.session_state.add_step = "free"
-            st.rerun()
-        for m in MEMBERS.get(draft["group"], []):
+        g = group_of(draft["group"])
+        st.write(f"{g['name']} のメンバーを選択")
+        for m in MEMBERS[draft["group"]]:
             if st.button(m, key=f"am_{m}", use_container_width=True):
                 st.session_state.draft["member"] = m
                 st.session_state.add_step = "code"
@@ -257,11 +290,8 @@ def add_dialog():
             st.rerun()
 
     elif step == "pair":
-        st.write(f"{gname(draft)} ・ ペアを選択")
-        if st.button("✏️ 自由に入力する", key=f"to_free_{step}", use_container_width=True):
-            st.session_state.free_nonce += 1
-            st.session_state.add_step = "free"
-            st.rerun()
+        g = group_of(draft["group"])
+        st.write(f"{g['name']} ・ ペアを選択")
         for combo in pair_combos(draft["group"]):
             if st.button(combo, key=f"ap_{combo}", use_container_width=True):
                 st.session_state.draft["member"] = combo
@@ -271,89 +301,45 @@ def add_dialog():
             st.session_state.add_step = "type"
             st.rerun()
 
-    elif step == "free":
-        fn = st.session_state.free_nonce  # この画面を開くたびに入力欄をまっさらにする
-        g_default = gname(draft) if draft.get("group") else ""
-        m_default = draft["member"] if draft.get("member") not in (None, "(集合)") else ""
-        st.markdown("**自由記入**")
-        group_name = st.text_input("グループ名（例：「スノスト」「同期組」など任意のグループ名）", value=g_default, key=f"ff_group_{fn}")
-        member_name = st.text_input("メンバー", value=m_default, key=f"ff_member_{fn}")
-        free_code = st.text_input("品番", placeholder="例：ST-0231", key=f"ff_code_{fn}")
-        free_qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key=f"ff_qty_{fn}")
-        free_memo = st.text_area("思い出メモ（任意）", placeholder="例：初めて自分で買った一枚。ライブ会場で…", key=f"ff_memo_{fn}", height=100)
-
-        if st.button("登録する", key="ff_ok", use_container_width=True):
-            if not group_name.strip() or not member_name.strip():
-                st.warning("グループ名とメンバーを入力してください")
-            else:
-                st.session_state.cards.insert(
-                    0,
-                    {
-                        "id": st.session_state.next_id,
-                        "group": FREE_ID,
-                        "group_label": group_name.strip(),
-                        "member": member_name.strip(),
-                        "code": free_code.strip(),
-                        "qty": int(free_qty),
-                        "date": today_str(),
-                        "favorite": False,
-                        "memo": free_memo.strip(),
-                    },
-                )
-                st.session_state.next_id += 1
-                persist()
-                close_all_dialogs()
-                st.rerun()
-        if st.button("戻る", key="ff_back"):
-            st.session_state.add_step = "group"
-            st.rerun()
-
     elif step == "code":
+        g = group_of(draft["group"])
         ptype = draft["type"]
-        prefix = PREFIX.get(draft["group"], "")
 
-        st.write(f"{gname(draft)} ・ {draft['member']}")
+        st.write(f"{g['name']} ・ {draft['member']}")
 
-        if prefix:
-            col_prefix, col_input = st.columns([1, 3])
-            with col_prefix:
-                st.markdown(f"**{prefix}-**")
-            with col_input:
-                suffix = st.text_input("品番（残りの番号）", placeholder="0231", label_visibility="collapsed", key=f"code_suffix_input_{n}")
-            code_value = f"{prefix}-{suffix.strip()}" if suffix.strip() else ""
-        else:
-            full_code = st.text_input("品番（任意）", placeholder="例：ST-0231", key=f"code_full_input_{n}")
-            code_value = full_code.strip()
-        qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key=f"qty_input_{n}")
-        memo = st.text_area("思い出メモ（任意）", placeholder="例：初めて自分で買った一枚。ライブ会場で…", key=f"memo_input_{n}", height=100)
+        col_prefix, col_input = st.columns([1, 3])
+        with col_prefix:
+            st.markdown(f"**{PREFIX[draft['group']]}-**")
+        with col_input:
+            suffix = st.text_input("品番（残りの番号）", placeholder="0231", label_visibility="collapsed", key="code_suffix_input")
+        qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key="qty_input")
 
         if st.button("登録する", use_container_width=True):
+            code = f"{PREFIX[draft['group']]}-{suffix.strip()}" if suffix.strip() else ""
             st.session_state.cards.insert(
                 0,
                 {
                     "id": st.session_state.next_id,
                     "group": draft["group"],
-                    "group_label": draft.get("group_label"),
                     "member": draft["member"],
-                    "code": code_value,
+                    "code": code,
                     "qty": int(qty),
                     "date": today_str(),
                     "favorite": False,
-                    "memo": memo.strip(),
                 },
             )
             st.session_state.next_id += 1
             persist()
-            close_all_dialogs()
+            st.session_state.show_add = False
             st.rerun()
 
-        back_step = {"single": "member", "set": "type", "pair": "pair", "free": "type"}[ptype]
+        back_step = {"single": "member", "set": "type", "pair": "pair"}[ptype]
         if st.button("戻る", key="back_code"):
             st.session_state.add_step = back_step
             st.rerun()
 
 
-@dialog("グループで絞り込む")
+@st.dialog("グループで絞り込む")
 def filter_group_dialog():
     for g in GROUPS:
         if st.button(g["name"], key=f"fg_{g['id']}", use_container_width=True):
@@ -363,7 +349,7 @@ def filter_group_dialog():
             st.rerun()
 
 
-@dialog("メンバーで絞り込む")
+@st.dialog("メンバーで絞り込む")
 def filter_member_dialog():
     target_groups = [st.session_state.filter_group] if st.session_state.filter_group else [g["id"] for g in GROUPS]
     for gid in target_groups:
@@ -378,71 +364,69 @@ def filter_member_dialog():
                 st.rerun()
 
 
-@dialog("この写真を削除しますか？")
+@st.dialog("この写真を削除しますか？")
 def confirm_delete_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.confirm_delete), None)
     if card is None:
-        close_all_dialogs()
+        st.session_state.confirm_delete = None
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{gname(card)} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
+    st.write(f"{g['name']} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="del_cancel"):
-            close_all_dialogs()
+            st.session_state.confirm_delete = None
             st.rerun()
     with col2:
         if st.button("削除する", use_container_width=True, type="primary", key="del_ok"):
             st.session_state.cards = [c for c in st.session_state.cards if c["id"] != st.session_state.confirm_delete]
             persist()
-            close_all_dialogs()
+            st.session_state.confirm_delete = None
             st.rerun()
 
 
-@dialog("お気に入りから削除しますか？")
+@st.dialog("お気に入りから削除しますか？")
 def confirm_unfav_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.confirm_unfav), None)
     if card is None:
-        close_all_dialogs()
+        st.session_state.confirm_unfav = None
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{gname(card)} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
+    st.write(f"{g['name']} ・ {card['member']} ・ {card['code'] or '(品番未入力)'}")
     col1, col2 = st.columns(2)
     with col1:
         if st.button("キャンセル", use_container_width=True, key="unfav_cancel"):
-            close_all_dialogs()
+            st.session_state.confirm_unfav = None
             st.rerun()
     with col2:
         if st.button("削除する", use_container_width=True, type="primary", key="unfav_ok"):
             card["favorite"] = False
             persist()
-            close_all_dialogs()
+            st.session_state.confirm_unfav = None
             st.rerun()
 
 
-@dialog("編集")
+@st.dialog("編集")
 def edit_dialog():
     card = next((c for c in st.session_state.cards if c["id"] == st.session_state.edit_card), None)
     if card is None:
-        close_all_dialogs()
+        st.session_state.edit_card = None
         st.rerun()
         return
     g = group_of(card["group"])
-    st.write(f"{gname(card)} ・ {card['member']}")
+    st.write(f"{g['name']} ・ {card['member']}")
     new_code = st.text_input("品番", value=card["code"])
     new_qty = st.number_input("所持枚数", min_value=1, value=int(card["qty"]), step=1)
-    new_memo = st.text_area("思い出メモ（任意）", value=card.get("memo", ""), height=120)
     if st.button("保存する", use_container_width=True):
         card["code"] = new_code.strip()
         card["qty"] = int(new_qty)
-        card["memo"] = new_memo.strip()
         persist()
-        close_all_dialogs()
+        st.session_state.edit_card = None
         st.rerun()
     if st.button("キャンセル", key="edit_cancel"):
-        close_all_dialogs()
+        st.session_state.edit_card = None
         st.rerun()
 
 
@@ -471,18 +455,14 @@ def render_card(c, show_edit_delete=True):
     else:
         col_main, col_heart = st.columns([6, 1])
     with col_main:
-        code_display = escape(c["code"]) if c["code"] else "（品番未入力）"
-        memo_html = ""
-        if c.get("memo"):
-            memo_html = f'<div class="photo-memo">📝 {escape(c["memo"]).replace(chr(10), "<br>")}</div>'
+        code_display = c["code"] if c["code"] else "（品番未入力）"
         st.markdown(
             f"""
-            <div class="photo-card">
+            <div class="photo-card" style="border-left-color: {g['color']};">
                 <span class="photo-date">{c['date']}</span>&nbsp;&nbsp;
                 <span class="photo-code">{code_display}</span>
                 <span class="photo-qty">× {c['qty']}枚</span>
-                <div class="photo-sub">🎨 {escape(gname(c))} ・ {escape(c['member'])}</div>
-                {memo_html}
+                <div class="photo-sub">🎨 {g['name']} ・ {c['member']}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -491,7 +471,6 @@ def render_card(c, show_edit_delete=True):
         st.write("")
         heart = "♥" if c["favorite"] else "♡"
         if st.button(heart, key=f"heart_{c['id']}"):
-            close_all_dialogs()
             if c["favorite"]:
                 st.session_state.confirm_unfav = c["id"]
             else:
@@ -502,13 +481,11 @@ def render_card(c, show_edit_delete=True):
         with col_edit:
             st.write("")
             if st.button("✎", key=f"edit_{c['id']}"):
-                close_all_dialogs()
                 st.session_state.edit_card = c["id"]
                 st.rerun()
         with col_del:
             st.write("")
             if st.button("×", key=f"del_{c['id']}"):
-                close_all_dialogs()
                 st.session_state.confirm_delete = c["id"]
                 st.rerun()
 
@@ -517,21 +494,23 @@ def render_card(c, show_edit_delete=True):
 # ページ：一覧
 # =====================================================================
 if st.session_state.page == "list":
-    label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
-    chosen_label = st.selectbox(
-        "並べかえ", list(label_to_key.keys()),
-        index=list(label_to_key.values()).index(st.session_state.sort_key),
-    )
-    st.session_state.sort_key = label_to_key[chosen_label]
-
-    # 画面右下に固定される丸い追加ボタン（見た目はCSSの .st-key-fab_add で指定）
-    if st.button("+", key="fab_add"):
-        close_all_dialogs()
-        st.session_state.show_add = True
-        st.session_state.add_step = "group"
-        st.session_state.draft = new_draft()
-        st.session_state.add_nonce += 1
-        st.rerun()
+    col_sort, col_add = st.columns([3, 1])
+    with col_sort:
+        label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
+        chosen_label = st.selectbox(
+            "並べかえ", list(label_to_key.keys()),
+            index=list(label_to_key.values()).index(st.session_state.sort_key),
+        )
+        st.session_state.sort_key = label_to_key[chosen_label]
+    with col_add:
+        st.write("")
+        st.write("")
+        if st.button("＋ 追加", use_container_width=True):
+            close_all_dialogs()
+            st.session_state.show_add = True
+            st.session_state.add_step = "group"
+            st.session_state.draft = {"group": None, "type": None, "member": None}
+            st.rerun()
 
     col_fg, col_fm, col_fc = st.columns([2, 2, 1])
     with col_fg:
