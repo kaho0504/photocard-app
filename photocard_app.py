@@ -6,6 +6,7 @@
 """
 
 import streamlit as st
+import html
 import json
 import os
 from datetime import date
@@ -52,6 +53,7 @@ def load_cards():
                 for c in cards:
                     c.setdefault("qty", 1)
                     c.setdefault("favorite", False)
+                    c.setdefault("memo", "")
                 return cards, data.get("next_id", 1)
         except (json.JSONDecodeError, OSError):
             pass
@@ -171,6 +173,11 @@ st.markdown(
     .photo-date { font-size: 13px; color: #7A6A82; }
     .photo-code { font-size: 17px; font-weight: 700; color: #4A3F4E; letter-spacing: 0.5px; }
     .photo-sub { font-size: 13px; color: #7A6A82; margin-top: 4px; }
+    .photo-memo {
+        font-size: 13px; color: #6A5A72; margin-top: 8px;
+        background: #FFF6FA; border-radius: 10px; padding: 6px 10px;
+        border: 1px dashed #F0CADB;
+    }
     .photo-qty {
         font-size: 12px; color: #8A5A7C; font-weight: 700; margin-left: 6px;
         background: #FBE3EE; border-radius: 10px; padding: 2px 8px;
@@ -199,6 +206,34 @@ st.markdown(
         font-weight: 700;
         text-shadow: 0 1px 2px rgba(120,80,110,0.35);
     }
+
+    /* 右下に固定する丸い「＋」ボタン */
+    .st-key-fab_add {
+        position: fixed !important;
+        right: 22px;
+        bottom: 26px;
+        width: auto !important;
+        z-index: 999;
+    }
+    .st-key-fab_add button {
+        width: 60px !important;
+        height: 60px !important;
+        min-height: 60px !important;
+        padding: 0 !important;
+        border-radius: 50% !important;
+        border: none !important;
+        background: linear-gradient(135deg, #F6B8D2, #B9D3F1) !important;
+        color: #FFFFFF !important;
+        box-shadow: 0 10px 22px rgba(210,150,190,0.45) !important;
+    }
+    .st-key-fab_add button p {
+        font-size: 32px !important;
+        font-weight: 400 !important;
+        line-height: 1 !important;
+        margin: 0 !important;
+        color: #FFFFFF !important;
+    }
+    .block-container { padding-bottom: 110px !important; }
 
     /* 入力欄・ダイアログも丸く柔らかく */
     [data-baseweb="select"] > div, [data-baseweb="input"] > div, [data-baseweb="base-input"] {
@@ -313,6 +348,7 @@ def add_dialog():
         with col_input:
             suffix = st.text_input("品番（残りの番号）", placeholder="0231", label_visibility="collapsed", key="code_suffix_input")
         qty = st.number_input("所持枚数", min_value=1, value=1, step=1, key="qty_input")
+        memo = st.text_area("思い出メモ（任意）", placeholder="例：初めてのライブ会場で買った", key="memo_input", height=90)
 
         if st.button("登録する", use_container_width=True):
             code = f"{PREFIX[draft['group']]}-{suffix.strip()}" if suffix.strip() else ""
@@ -326,6 +362,7 @@ def add_dialog():
                     "qty": int(qty),
                     "date": today_str(),
                     "favorite": False,
+                    "memo": memo.strip(),
                 },
             )
             st.session_state.next_id += 1
@@ -419,9 +456,11 @@ def edit_dialog():
     st.write(f"{g['name']} ・ {card['member']}")
     new_code = st.text_input("品番", value=card["code"])
     new_qty = st.number_input("所持枚数", min_value=1, value=int(card["qty"]), step=1)
+    new_memo = st.text_area("思い出メモ", value=card.get("memo", ""), height=90)
     if st.button("保存する", use_container_width=True):
         card["code"] = new_code.strip()
         card["qty"] = int(new_qty)
+        card["memo"] = new_memo.strip()
         persist()
         st.session_state.edit_card = None
         st.rerun()
@@ -455,7 +494,11 @@ def render_card(c, show_edit_delete=True):
     else:
         col_main, col_heart = st.columns([6, 1])
     with col_main:
-        code_display = c["code"] if c["code"] else "（品番未入力）"
+        code_display = html.escape(c["code"]) if c["code"] else "（品番未入力）"
+        memo_text = c.get("memo", "")
+        memo_html = ""
+        if memo_text:
+            memo_html = f'<div class="photo-memo">📝 {html.escape(memo_text).replace(chr(10), "<br>")}</div>'
         st.markdown(
             f"""
             <div class="photo-card" style="border-left-color: {g['color']};">
@@ -463,6 +506,7 @@ def render_card(c, show_edit_delete=True):
                 <span class="photo-code">{code_display}</span>
                 <span class="photo-qty">× {c['qty']}枚</span>
                 <div class="photo-sub">🎨 {g['name']} ・ {c['member']}</div>
+                {memo_html}
             </div>
             """,
             unsafe_allow_html=True,
@@ -494,23 +538,20 @@ def render_card(c, show_edit_delete=True):
 # ページ：一覧
 # =====================================================================
 if st.session_state.page == "list":
-    col_sort, col_add = st.columns([3, 1])
-    with col_sort:
-        label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
-        chosen_label = st.selectbox(
-            "並べかえ", list(label_to_key.keys()),
-            index=list(label_to_key.values()).index(st.session_state.sort_key),
-        )
-        st.session_state.sort_key = label_to_key[chosen_label]
-    with col_add:
-        st.write("")
-        st.write("")
-        if st.button("＋ 追加", use_container_width=True):
-            close_all_dialogs()
-            st.session_state.show_add = True
-            st.session_state.add_step = "group"
-            st.session_state.draft = {"group": None, "type": None, "member": None}
-            st.rerun()
+    label_to_key = {"登録日順（新しい順）": "date_new", "登録日順（古い順）": "date_old"}
+    chosen_label = st.selectbox(
+        "並べかえ", list(label_to_key.keys()),
+        index=list(label_to_key.values()).index(st.session_state.sort_key),
+    )
+    st.session_state.sort_key = label_to_key[chosen_label]
+
+    # 右下に固定表示する丸い「＋」ボタン
+    if st.button("+", key="fab_add"):
+        close_all_dialogs()
+        st.session_state.show_add = True
+        st.session_state.add_step = "group"
+        st.session_state.draft = {"group": None, "type": None, "member": None}
+        st.rerun()
 
     col_fg, col_fm, col_fc = st.columns([2, 2, 1])
     with col_fg:
